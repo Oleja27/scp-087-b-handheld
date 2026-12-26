@@ -1,5 +1,8 @@
-# Godot 4+ specific ignores
 .godot/
-build/
-/android/
-/.vs/
+.mono/
+*.pck
+*.tmp
+*.log
+.clinerules
+.kilocoderules
+save/

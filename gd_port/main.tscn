@@ -1,0 +1,27 @@
+[gd_scene load_steps=5 format=3]
+
+[ext_resource type="Script" path="res://gd_port/main.gd" id="1_main"]
+[ext_resource type="Script" path="res://gd_port/segment_manager.gd" id="2_segment_manager"]
+[ext_resource type="PackedScene" path="res://gd_port/player.tscn" id="3_player"]
+
+[sub_resource type="Environment" id="Environment_1"]
+background_mode = 1
+background_color = Color(0, 0, 0, 1)
+ambient_light_source = 2
+ambient_light_color = Color(0.04, 0.04, 0.05, 1)
+ambient_light_energy = 0.002
+fog_enabled = true
+fog_light_color = Color(0, 0, 0, 1)
+fog_density = 1.05
+
+[node name="Main" type="Node3D"]
+script = ExtResource("1_main")
+
+[node name="WorldEnvironment" type="WorldEnvironment" parent="."]
+environment = SubResource("Environment_1")
+
+[node name="SegmentManager" type="Node3D" parent="."]
+script = ExtResource("2_segment_manager")
+
+[node name="Player" parent="." instance=ExtResource("3_player")]
+transform = Transform3D(0, 0, -1, 0, 1, 0, 1, 0, 0, 0.8, -0.9, 0.8)
