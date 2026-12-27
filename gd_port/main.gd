@@ -14,6 +14,8 @@ var _flash_rect: TextureRect
 var _stam_bar: ProgressBar
 var _panel: PanelContainer
 var _title_lbl: Label
+const END_QUOTES: Array[String] = ["NO", "It's not about whether you die or not, it's about when you die.", "NICE", "Welcome to NIL"]
+var _end_quote := "GAME OVER"
 var _items: Array[Label] = []
 @onready var _player: Node3D = $Player
 @onready var _env: Environment = $WorldEnvironment.environment
@@ -51,7 +53,7 @@ func _ready() -> void:
 	var sb := StyleBoxFlat.new(); sb.bg_color = Color(0.03, 0.03, 0.04, 0.94); sb.border_color = Color(0.38, 0.34, 0.3, 0.9); sb.set_border_width_all(2); sb.set_content_margin_all(16)
 	_panel.add_theme_stylebox_override("panel", sb); layer.add_child(_panel)
 	var box := VBoxContainer.new(); box.add_theme_constant_override("separation", 10); _panel.add_child(box)
-	_title_lbl = Label.new(); _title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; box.add_child(_title_lbl)
+	_title_lbl = Label.new(); _title_lbl.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; _title_lbl.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART; box.add_child(_title_lbl)
 	for _i in range(6):
 		var l := Label.new(); l.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER; box.add_child(l); _items.append(l)
 	_apply(); _enter_state(UIState.TITLE)
@@ -63,10 +65,16 @@ func set_hunt_darkness(a: float) -> void:
 	if _state == UIState.NONE and _dark_rect: _dark_rect.color.a = clampf(a, 0.0, 0.88)
 func trigger_game_over(tex: Texture2D) -> void:
 	if _state == UIState.GAMEOVER: return
+	_end_quote = END_QUOTES[randi() % END_QUOTES.size()]
 	if tex:
+		_state = UIState.GAMEOVER; get_tree().paused = true; _panel.visible = false
 		_flash_rect.texture = tex; _flash_rect.visible = true
-		get_tree().create_timer(0.55).timeout.connect(func(): _flash_rect.visible = false)
-	_enter_state(UIState.GAMEOVER)
+		get_tree().create_timer(0.55).timeout.connect(func():
+			_flash_rect.visible = false
+			_enter_state(UIState.GAMEOVER)
+		)
+	else:
+		_enter_state(UIState.GAMEOVER)
 func _save() -> void:
 	var cfg := ConfigFile.new()
 	cfg.set_value("video", "brightness", brightness)
@@ -103,7 +111,7 @@ func _refresh() -> void:
 		_title_lbl.text = "SETTINGS"
 		rows = ["BRIGHTNESS %s %.0f%%" % [_bar((brightness - 0.3) / 1.0), brightness * 100.0], "STICK SENS %s %.0f%%" % [_bar((sensitivity - 0.4) / 2.1), sensitivity * 100.0], "MASTER VOL %s %.0f%%" % [_bar(vol_master), vol_master * 100.0], "SFX VOL %s %.0f%%" % [_bar(vol_sfx), vol_sfx * 100.0], "AMBIENT VOL %s %.0f%%" % [_bar(vol_amb), vol_amb * 100.0], "BACK"]
 	elif _state == UIState.GAMEOVER:
-		_title_lbl.text = "GAME OVER"
+		_title_lbl.text = _end_quote
 		rows = ["AGAIN", "QUIT", "", "", "", ""]
 	for i in range(6):
 		_items[i].visible = rows[i] != ""

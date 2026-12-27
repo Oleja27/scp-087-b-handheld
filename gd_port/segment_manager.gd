@@ -25,6 +25,7 @@ var _sealed: Dictionary = {}
 var _hunt_time: Dictionary = {}
 var _hunt_front: Dictionary = {}
 var _b2_seen: Dictionary = {}
+var _b2_away: Dictionary = {}
 var _hole_armed := false
 var _hole_dwell := 0.0
 var _hole_edge_pos := Vector3.ZERO
@@ -45,7 +46,18 @@ var _radio_dist: AudioEffectDistortion
 var _dead := false
 func _ready() -> void:
 	randomize()
-	_b1_jump_chance = randf_range(0.005, 0.02)
+	if ResourceLoader.exists("res://Sounds/Gathering Darkness.ogg"):
+		var _bg := load("res://Sounds/Gathering Darkness.ogg") as AudioStreamOggVorbis
+		if _bg != null:
+			_bg.loop = true
+			var _bgp := AudioStreamPlayer.new()
+			_bgp.stream = _bg
+			_bgp.volume_db = -9.0
+			_bgp.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child(_bgp)
+			_bgp.play()
+	_b1_jump_chance = randf_range(0.0000003, 0.0000006) if (randi() % 2 == 0) else 0.0
+	set_meta("easter_armed", _b1_jump_chance > 0.0 and randf() < _b1_jump_chance)
 	_max_floor = randi_range(150, 200)
 	_player = get_parent().get_node("Player")
 	_cam = _player.get_node("Camera3D")
@@ -174,28 +186,37 @@ func _seal_behind(seg: Node3D, fl: int) -> void:
 	_sealed[fl] = true
 	if fl != 6 and randf() > 0.22: return
 	var brick := load("res://Materials/Brick.tres") as Material
-	var lp_s := seg.to_local(_player.global_position)
-	var back_x := clampf(lp_s.x - 2.4, 0.85, 6.2)
-	var sb := StaticBody3D.new(); sb.position = Vector3(back_x, -1.0, 0.72)
+	var fwd_s := -_cam.global_transform.basis.z; fwd_s.y = 0.0
+	if fwd_s.length() < 0.01:
+		return
+	fwd_s = fwd_s.normalized()
+	var back_world := _player.global_position - fwd_s * 4.5
+	if (_player.global_position - back_world).dot(fwd_s) <= 3.6:
+		return
+	var behind_local := seg.to_local(back_world)
+	var sb := StaticBody3D.new(); sb.position = Vector3(behind_local.x, -1.0, 0.72)
 	var cs := CollisionShape3D.new(); var bx := BoxShape3D.new(); bx.size = Vector3(0.28, 2.1, 1.5); cs.shape = bx; sb.add_child(cs)
 	var mi := MeshInstance3D.new(); var bm := BoxMesh.new(); bm.size = Vector3(0.28, 2.1, 1.5); mi.mesh = bm
 	if brick: mi.material_override = brick
 	sb.add_child(mi); seg.add_child(sb)
-	if _stone_stream: _sfx.stream = _stone_stream; _sfx.volume_db = 4.0; _sfx.play()
+	if false and _stone_stream: pass
 func _try_spawn_b1(seg: Node3D, fl: int) -> void:
 	if _b2_active or _b1_rolled.has(fl) or not _mental_scene: return
 	if int(_variants.get(fl, 0)) != 0: return
 	_b1_rolled[fl] = true
-	if randf() < _b1_jump_chance:
+	if bool(get_meta("easter_armed", false)):
+		set_meta("easter_armed", false)
 		var jmp := _mental_scene.instantiate() as Node3D
 		_apply_skin(jmp, _tex_b1); seg.add_child(jmp); _fit_enemy_height(jmp, 1.65)
 		var fwd := -_cam.global_transform.basis.z; fwd.y = 0.0
 		var gp := _player.global_position + fwd.normalized() * 1.15
 		jmp.global_position = Vector3(gp.x, seg.global_position.y + float(jmp.get_meta("floor_y", -1.96)), gp.z)
 		jmp.look_at(Vector3(_player.global_position.x, jmp.global_position.y, _player.global_position.z), Vector3.UP)
-		if not _mental_streams.is_empty(): _sfx.stream = _mental_streams[randi() % _mental_streams.size()]; _sfx.volume_db = 6.0; _sfx.play()
+		if not _mental_streams.is_empty(): _play_sfx_async(_mental_streams[randi() % _mental_streams.size()], 6.0)
+		var jmp_ref: WeakRef = weakref(jmp)
 		get_tree().create_timer(0.55).timeout.connect(func():
-			if is_instance_valid(jmp): jmp.queue_free()
+			var j: Node = jmp_ref.get_ref() as Node
+			if j: j.queue_free()
 		)
 		return
 	if randf() > 0.03: return
@@ -205,7 +226,7 @@ func _try_spawn_b1(seg: Node3D, fl: int) -> void:
 	var m := _mental_scene.instantiate() as Node3D; m.name = "Mental"
 	_apply_skin(m, _tex_b1)
 	m.position = Vector3(7.75 if in_front else 0.15, -1.96, 0.65); seg.add_child(m); _fit_enemy_height(m, 1.65)
-	if not _mental_streams.is_empty(): _sfx.stream = _mental_streams[randi() % _mental_streams.size()]; _sfx.volume_db = 4.5; _sfx.play()
+	if not _mental_streams.is_empty(): _play_sfx_async(_mental_streams[randi() % _mental_streams.size()], 4.5)
 func _kill_by_entity(seg: Node3D, tex: Texture2D) -> void:
 	if _dead: return
 	_dead = true
@@ -224,14 +245,21 @@ func _kill_by_entity(seg: Node3D, tex: Texture2D) -> void:
 func _spawn_glimpse(seg: Node3D, fl: int) -> void:
 	if _glimpse_done.has(fl) or _glimpse_tex.is_empty() or fl - _last_scare_floor < 3: return
 	_glimpse_done[fl] = true; _last_scare_floor = fl
-	var spr := Sprite3D.new(); spr.name = "Glimpse"; spr.texture = _glimpse_tex[randi() % _glimpse_tex.size()]
+	var spr := Sprite3D.new(); spr.name = "Glimpse"; spr.texture = _glimpse_tex[0]
 	spr.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; spr.pixel_size = 0.0038; spr.shaded = false
 	var local_px := seg.to_local(_player.global_position).x
-	spr.position = Vector3(7.3 if local_px < 3.5 else 0.55, -1.05, 0.72)
+	spr.position = Vector3(7.9 if local_px < 3.5 else 0.15, -1.05, 0.72)
+	var spr_ref_a: WeakRef = weakref(spr)
+	get_tree().create_timer(0.55).timeout.connect(func():
+		var sa: Node = spr_ref_a.get_ref() as Node
+		if sa: sa.queue_free()
+	)
 	seg.add_child(spr)
-	if not _horror_streams.is_empty(): _sfx.stream = _horror_streams[randi() % _horror_streams.size()]; _sfx.volume_db = 3.0; _sfx.play()
+	if not _horror_streams.is_empty(): _play_sfx_async(_horror_streams[randi() % _horror_streams.size()], 3.0)
+	var spr_ref: WeakRef = weakref(spr)
 	get_tree().create_timer(0.75).timeout.connect(func():
-		if is_instance_valid(spr): spr.queue_free()
+		var s: Node = spr_ref.get_ref() as Node
+		if s: s.queue_free()
 	)
 func _process(delta: float) -> void:
 	if _scenes.is_empty() or _dead: return
@@ -239,6 +267,8 @@ func _process(delta: float) -> void:
 	if _run_time >= 1800.0:
 		_dead = true; get_parent().call("trigger_game_over", null); return
 	var cur := clampi(int(floor(-_player.global_position.y / 2.0)), 0, _max_floor)
+	if cur >= _max_floor:
+		_dead = true; get_parent().call("trigger_game_over", null); return
 	_update_window(cur)
 	_b2_active = false
 	for ck in _segments.keys():
@@ -250,7 +280,7 @@ func _process(delta: float) -> void:
 	if _segments.has(cur):
 		var cur_seg := _segments[cur] as Node3D
 		var lp := cur_seg.to_local(_player.global_position)
-		if cur >= 1 and int(_variants.get(cur, 0)) == 0 and lp.x > 3.6 and lp.x < 4.5: _seal_behind(cur_seg, cur)
+		if cur > 5 and randf() < 0.14 and int(_variants.get(cur, 0)) == 0 and lp.x > 3.6 and lp.x < 4.5: _seal_behind(cur_seg, cur)
 		if cur >= 1 and cur <= 18 and lp.x < 2.1: _spawn_glimpse(cur_seg, cur)
 		if cur >= 6 and cur - _last_b1_floor >= 6 and (lp.x < 2.8 or lp.x > 5.0): _try_spawn_b1(cur_seg, cur)
 		var fwd_h := -_cam.global_transform.basis.z; fwd_h.y = 0.0
@@ -287,9 +317,13 @@ func _process(delta: float) -> void:
 			var looking := dr < 8.0 and cam_fwd.dot(to_r.normalized()) > 0.48
 			if looking and not _b2_seen.has(k):
 				_b2_seen[k] = true
-				if _dontlook_stream: _sfx.stream = _dontlook_stream; _sfx.volume_db = 6.0; _sfx.play()
+				if _dontlook_stream: _play_sfx_async(_dontlook_stream, 6.0)
 			elif _b2_seen.has(k) and floor_diff == 0 and not looking and dr < 7.5:
-				_kill_by_entity(seg, _tex_b2); return
+				_b2_away[k] = float(_b2_away.get(k, 0.0)) + delta
+				if float(_b2_away[k]) >= 0.35:
+					_kill_by_entity(seg, _tex_b2); return
+			elif looking:
+				_b2_away[k] = 0.0
 		var m := seg.get_node_or_null("Mental") as Node3D
 		if not m: continue
 		var fl := int(k)
@@ -298,14 +332,30 @@ func _process(delta: float) -> void:
 		var to_player := _player.global_position - m.global_position
 		var flat := Vector3(to_player.x, 0.0, to_player.z)
 		var d := flat.length()
-		if d > 0.68:
+		if d > 0.85:
 			m.look_at(Vector3(_player.global_position.x, m.global_position.y, _player.global_position.z), Vector3.UP)
-			m.global_position += (flat / d) * 2.15 * delta
-			m.position.x = clampf(m.position.x, 0.45, 7.25); m.position.z = clampf(m.position.z, 0.55, 0.85)
-			if m.has_meta("floor_y"): m.position.y = float(m.get_meta("floor_y"))
+			var _dir := flat / d
+			var _space := get_world_3d().direct_space_state
+			var _orig := m.global_position + Vector3(0.0, 0.75, 0.0)
+			var _rq := PhysicsRayQueryParameters3D.create(_orig, _orig + _dir * 0.55)
+			_rq.exclude = [_player.get_rid()]
+			var _hit := _space.intersect_ray(_rq)
+			if not _hit.is_empty():
+				var _n := Vector3(_hit.normal.x, 0.0, _hit.normal.z).normalized()
+				var _slide := _dir - _n * _dir.dot(_n)
+				if _slide.length() < 0.05:
+					_slide = _n.cross(Vector3.UP)
+					if _slide.dot(_dir) < 0.0: _slide = -_slide
+				_dir = _slide.normalized()
+			m.global_position += _dir * 2.15 * delta
+			var _fq := PhysicsRayQueryParameters3D.create(m.global_position + Vector3(0.0, 1.2, 0.0), m.global_position + Vector3(0.0, -1.6, 0.0))
+			_fq.exclude = [_player.get_rid()]
+			var _fhit := _space.intersect_ray(_fq)
+			var _target_y := float(_fhit.position.y) if not _fhit.is_empty() else (_player.global_position.y - 0.85)
+			m.global_position.y = lerpf(m.global_position.y, _target_y, clampf(delta * 10.0, 0.0, 1.0))
 		if bool(_hunt_front.get(fl, false)):
 			hunting_dark = maxf(hunting_dark, clampf((7.5 - float(_hunt_time[fl])) / 7.5 * 0.82, 0.25, 0.85))
-		if d < 0.72: _kill_by_entity(seg, _tex_b1); return
+		if d < 0.55: _kill_by_entity(seg, _tex_b1); return
 	var want_watch := sees_watcher or b2_prox > 0.0
 	if want_watch:
 		_watch_sfx.volume_db = lerpf(-28.0, -1.0, b2_prox) if b2_prox > 0.0 else -6.0
@@ -313,7 +363,7 @@ func _process(delta: float) -> void:
 			_watch_sfx.stream = _horror_streams[randi() % _horror_streams.size()]; _watch_sfx.play()
 	elif _watch_sfx.playing:
 		_watch_sfx.stop()
-	get_parent().call("set_hunt_darkness", maxf(hunting_dark, float(_player.get_meta("match_dark", 0.0))))
+	get_parent().call("set_hunt_darkness", maxf(hunting_dark, 0.0))
 func _pick_variant(i: int) -> int:
 	if i == 0 or _scenes.size() <= 1: return 0
 	if randf() < 0.89: return 0
@@ -338,7 +388,7 @@ func _spawn_floor(i: int) -> void:
 	inst.add_child(body)
 	if i >= 1:
 		var lbl := Label3D.new()
-		var r := randi() % 120
+		var r := randi() % 400
 		if i >= 140: lbl.text = ["NIL","?","stop","NO",""][randi() % 5]
 		else: lbl.text = "NIL" if r == 0 else ("?" if r == 1 else ("stop" if r == 2 else str(i + 1)))
 		var sf := SystemFont.new(); sf.font_names = PackedStringArray(["Liberation Serif","DejaVu Serif","serif"]); sf.font_weight = 300
@@ -349,11 +399,39 @@ func _spawn_floor(i: int) -> void:
 		var om := load("res://Materials/Sign.tres") as Material
 		if om: plate.material_override = om
 		inst.add_child(plate); inst.add_child(lbl)
-	if not _glimpse_tex.is_empty() and i >= 1 and i % 2 == 0:
-		var ww := Sprite3D.new(); ww.name = "WindowWatcher"; ww.texture = _glimpse_tex[0]
+	if not _glimpse_tex.is_empty() and i >= 1 and randf() < 0.012:
+		var ww := Sprite3D.new(); ww.name = "WindowWatcher"; ww.texture = _glimpse_tex[1] if _glimpse_tex.size() > 1 else _glimpse_tex[0]
 		ww.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y; ww.pixel_size = 0.0036; ww.shaded = false; ww.modulate = Color(0.88, 0.85, 0.82, 0.95)
-		ww.position = Vector3(3.9, -0.88, 1.72); inst.add_child(ww)
-	if _mental_scene and i >= 15 and randf() < 0.2:
+		ww.position = Vector3(3.55, -0.88, 1.72); inst.add_child(ww)
+	if _mental_scene and i >= 15 and randf() < 0.07:
 		var rm := _mental_scene.instantiate() as Node3D; rm.name = "RedMonster"
 		_apply_skin(rm, _tex_b2); rm.position = Vector3(6.8, -1.96, 4.7); inst.add_child(rm); _fit_enemy_height(rm, 1.65)
 	add_child(inst); _segments[i] = inst
+
+var _sfx_pool: Array[AudioStreamPlayer] = []
+var _sfx_idx := 0
+
+func _play_sfx_async(st: AudioStream, vol_db: float = 0.0) -> void:
+	if st == null:
+		return
+	if _sfx_pool.is_empty():
+		for _i in range(8):
+			var ap := AudioStreamPlayer.new()
+			ap.bus = "SFX"
+			ap.process_mode = Node.PROCESS_MODE_ALWAYS
+			add_child(ap)
+			_sfx_pool.append(ap)
+	for ap in _sfx_pool:
+		if ap.playing and ap.stream == st:
+			return
+	var chosen: AudioStreamPlayer = null
+	for ap in _sfx_pool:
+		if not ap.playing:
+			chosen = ap
+			break
+	if chosen == null:
+		chosen = _sfx_pool[_sfx_idx % _sfx_pool.size()]
+		_sfx_idx += 1
+	chosen.stream = st
+	chosen.volume_db = vol_db
+	chosen.play()

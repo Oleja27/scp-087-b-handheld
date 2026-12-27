@@ -1,4 +1,5 @@
 extends CharacterBody3D
+var _match_once_played := false
 const SPEED_WALK := 1.85
 const SPEED_RUN := 3.05
 const MAX_STAMINA := 7.0
@@ -16,7 +17,7 @@ var _breath_player: AudioStreamPlayer
 var _music_player: AudioStreamPlayer
 var _amb_player: AudioStreamPlayer
 var _match_sfx: AudioStreamPlayer
-var _match_timer := 22.0
+var _match_timer :=999999.0
 var _match_phase := 0
 var _intro_wait := 2.2
 var _amb_timer := 10.0
@@ -86,33 +87,38 @@ func _physics_process(delta: float) -> void:
 	velocity.x = dir.x * spd; velocity.z = dir.z * spd; move_and_slide()
 	if is_on_floor() and dir.length() > 0.1:
 		_step_dist += spd * delta
-		if _step_dist >= (0.95 if is_running else 1.25): _step_dist = 0.0; _step_player.play()
-	set_meta("match_dark", 0.82 if _match_phase == -1 else (0.72 if _match_phase == 1 else 0.0))
+		if _step_dist >= (0.95 if is_running else 1.25): _step_dist = 0.0; _step_player.pitch_scale = randf_range(1.02, 1.14) if is_running else randf_range(0.92, 1.08); _step_player.play()
+	set_meta("match_dark", 0.0)
 	if _match_phase == -1:
 		_intro_wait -= delta
 		if _intro_wait <= 0.0 or global_position.x > 1.35:
 			Engine.set_meta("intro_match_done", true)
-			_match_phase = 2; _match_timer = 1.1
-			if _match_sfx.stream: _match_sfx.play()
+			_match_phase = 2; _match_timer = 999999.0
+			if not _match_once_played:
+				_match_once_played = true
+				if _match_sfx.stream: _match_sfx.play()
 			set_meta("match_dark", 0.0)
 	elif _match_phase == 0 and (global_position.y < -1.8 or global_position.x > 2.2):
 		_match_timer -= delta
 		if _match_timer <= 0.0:
-			_match_phase = 1; _match_timer = 1.5
+			_match_phase = 1; _match_timer = 999999.0
 	elif _match_phase == 1:
 		_light.omni_range = lerpf(_light.omni_range, 0.52, delta * 8.0)
 		_light.light_energy = lerpf(_light.light_energy, 0.14 * _cur_bright, delta * 8.0)
-		set_meta("match_dark", 0.72)
+		set_meta("match_dark", 0.0)
 		if _match_timer <= 0.0:
-			_match_phase = 2; _match_timer = 1.1
-			if _match_sfx.stream: _match_sfx.play()
+			_match_phase = 2; _match_timer = 999999.0
+			if not _match_once_played:
+				_match_once_played = true
+				if _match_sfx.stream: _match_sfx.play()
 			set_meta("match_dark", 0.0)
 	elif _match_phase == 2:
 		_light.light_color = _light.light_color.lerp(Color(1.0, 0.72, 0.42, 1.0), delta * 6.0)
 		_light.omni_range = lerpf(_light.omni_range, 1.45 + 0.45 * _cur_bright, delta * 5.0)
-		_light.light_energy = lerpf(_light.light_energy, 1.05 * _cur_bright, delta * 5.0)
+		var flicker := 1.0 + sin(Time.get_ticks_msec() * 0.017) * 0.05 + sin(Time.get_ticks_msec() * 0.041) * 0.03
+		_light.light_energy = lerpf(_light.light_energy, 1.05 * _cur_bright * flicker, delta * 5.0)
 		if _match_timer <= 0.0:
-			_match_phase = 0; _match_timer = randf_range(18.0, 32.0)
+			_match_phase = 0; _match_timer =999999.0
 			_light.light_color = Color(0.92, 0.87, 0.8, 1.0)
 	var depth := clampf((-global_position.y / 2.0) / 15.0, 0.0, 1.0)
 	_amb_timer -= delta
